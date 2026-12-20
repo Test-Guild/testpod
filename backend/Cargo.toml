@@ -6,7 +6,7 @@ description = "Hardened Rust REST API, Auth Lab, Dynamic Endpoint Generator, and
 
 [dependencies]
 axum = { version = "0.8", features = ["ws", "multipart", "macros"] }
-axum-server = { version = "0.7", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 async-graphql = { version = "7.0", features = ["chrono", "uuid"] }
 async-graphql-axum = "7.0"
 tokio = { version = "1", features = ["full"] }
