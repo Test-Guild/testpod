@@ -1,0 +1,141 @@
+scalar DateTime
+scalar UUID
+
+type Query {
+  health: HealthInfo!
+  echo(message: String!, delayMs: Int! = 0): String!
+  me: GqlAuthInfo!
+  items(limit: Int! = 20, search: String, status: String, category: String): [GqlTestItem!]!
+  item(id: UUID!): GqlTestItem
+  queues: [GqlQueue!]!
+  queueMessages(queueName: String!, status: String, limit: Int! = 30): [GqlQueueMessage!]!
+  dynamicEndpoints: [GqlDynamicEndpoint!]!
+  auditLogs(limit: Int! = 25): [GqlAuditLog!]!
+}
+
+type Mutation {
+  createItem(input: CreateItemInput!): GqlTestItem!
+  updateItem(id: UUID!, input: UpdateItemInput!): GqlTestItem!
+  deleteItem(id: UUID!): Boolean!
+  createQueue(input: CreateQueueInput!): GqlQueue!
+  publishMessage(
+    queueName: String!
+    payloadJson: String!
+    priority: Int! = 5
+    delaySecs: Int! = 0
+    dedupKey: String
+    correlationId: String
+  ): GqlQueueMessage!
+  consumeMessage(queueName: String!): GqlQueueMessage
+  ackMessage(queueName: String!, id: UUID!, receiptHandle: String): GqlQueueMessage!
+  nackMessage(
+    queueName: String!
+    id: UUID!
+    error: String
+    forceDlq: Boolean! = false
+  ): GqlQueueMessage!
+}
+
+type HealthInfo {
+  status: String!
+  postgres: String!
+  namespace: String!
+  timestamp: DateTime!
+}
+
+type GqlAuthInfo {
+  scheme: String!
+  subject: String!
+  username: String
+  role: String!
+  scopes: [String!]!
+}
+
+type GqlTestItem {
+  id: UUID!
+  namespace: String!
+  title: String!
+  category: String!
+  status: String!
+  priority: Int!
+  amount: Float!
+  tags: [String!]!
+  etag: String!
+  createdAt: DateTime!
+}
+
+type GqlQueue {
+  id: UUID!
+  namespace: String!
+  name: String!
+  description: String!
+  maxRetries: Int!
+  visibilityTimeoutSecs: Int!
+  dlqEnabled: Boolean!
+  readyCount: Int!
+  inflightCount: Int!
+  ackedCount: Int!
+  dlqCount: Int!
+}
+
+type GqlQueueMessage {
+  id: UUID!
+  queueId: UUID!
+  payloadJson: String!
+  status: String!
+  priority: Int!
+  attempts: Int!
+  maxRetries: Int!
+  dedupKey: String
+  correlationId: String
+  receiptHandle: String
+  lastError: String
+  createdAt: DateTime!
+}
+
+type GqlDynamicEndpoint {
+  id: UUID!
+  namespace: String!
+  slug: String!
+  mockUrl: String!
+  name: String!
+  authType: String!
+  responseFormat: String!
+  statusCode: Int!
+  statefulCrud: Boolean!
+}
+
+type GqlAuditLog {
+  id: Int!
+  method: String!
+  path: String!
+  authScheme: String!
+  statusCode: Int!
+  durationMs: Float!
+  createdAt: DateTime!
+}
+
+input CreateItemInput {
+  title: String!
+  category: String! = "general"
+  status: String! = "active"
+  priority: Int! = 3
+  amount: Float! = 0.0
+  tags: [String!]! = []
+}
+
+input UpdateItemInput {
+  title: String
+  category: String
+  status: String
+  priority: Int
+  amount: Float
+}
+
+input CreateQueueInput {
+  name: String!
+  description: String! = ""
+  maxRetries: Int! = 3
+  visibilityTimeoutSecs: Int! = 30
+  dlqEnabled: Boolean! = true
+}

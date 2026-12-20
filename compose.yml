@@ -1,0 +1,225 @@
+name: testpod
+
+# Every service below has NO hard `depends_on` so you can start any service independently:
+#   podman compose up -d web              -> UI only (http://localhost:5173)
+#   podman compose up -d api              -> Rust API + GraphQL + SOAP + Queues (https://localhost:9443)
+#   podman compose up -d postgres         -> PostgreSQL only (localhost:5432)
+#   podman compose up -d rabbitmq redis   -> Real brokers (AMQP :5672/:15672, Redis :6379)
+#   podman compose up -d mailpit          -> SMTP + Email capture UI (:1025/:8025)
+#   podman compose up -d prometheus grafana -> Observability (:9090/:3000)
+#   podman compose up -d                  -> Start everything together (HTTPS Gateway :8443)
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: testpod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-testpod}
+      POSTGRES_USER: ${POSTGRES_USER:-testpod_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-testpod_strong_secret_change_me}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - testpod_internal
+      - testpod_edge
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-testpod_app} -d ${POSTGRES_DB:-testpod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: testpod-api:latest
+    container_name: testpod-api
+    restart: unless-stopped
+    environment:
+      API_PORT: 8080
+      API_TLS_PORT: 8443
+      DATABASE_URL: postgres://${POSTGRES_USER:-testpod_app}:${POSTGRES_PASSWORD:-testpod_strong_secret_change_me}@postgres:5432/${POSTGRES_DB:-testpod}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-super-secret-jwt-signing-key-min-32-chars-change-me}
+      HMAC_DEFAULT_SECRET: ${HMAC_DEFAULT_SECRET:-testpod-hmac-webhook-secret-change-me}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-tester}
+      BASIC_AUTH_PASS: ${BASIC_AUTH_PASS:-TestPod@123}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@testpod.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@TestPod123!}
+      TLS_ENABLED: ${TLS_ENABLED:-true}
+      TLS_CERT_PATH: /etc/testpod/certs/fullchain.crt
+      TLS_KEY_PATH: /etc/testpod/certs/server.key
+      RATE_LIMIT_PER_SEC: ${RATE_LIMIT_PER_SEC:-200}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-400}
+      LOAD_TEST_BYPASS_TOKEN: ${LOAD_TEST_BYPASS_TOKEN:-testpod-load-bypass-token}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-https://localhost:8443,https://localhost:5173,http://localhost:5173}
+      RUST_LOG: info,testpod_api=debug
+    ports:
+      - "127.0.0.1:${API_DIRECT_HTTPS_PORT:-9443}:8443"
+    volumes:
+      - ./certs:/etc/testpod/certs:ro
+      - api_uploads:/var/lib/testpod/uploads
+    networks:
+      - testpod_internal
+      - testpod_edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1:8443/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: testpod-web:latest
+    container_name: testpod-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_DIRECT_HTTP_PORT:-5173}:8080"
+    networks:
+      - testpod_internal
+      - testpod_edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  proxy:
+    image: nginxinc/nginx-unprivileged:1.27-alpine
+    container_name: testpod-proxy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PROXY_HTTPS_PORT:-8443}:8443"
+      - "127.0.0.1:${PROXY_HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/testpod/certs:ro
+    networks:
+      - testpod_edge
+      - testpod_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1:8443/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Independent Message Queue Broker: RabbitMQ (AMQP + Management UI)
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: testpod-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-testpod}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-TestPod@123}
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - testpod_internal
+      - testpod_edge
+    security_opt:
+      - no-new-privileges:true
+
+  # Independent Broker/Cache: Redis (Streams, Pub/Sub, KV)
+  redis:
+    image: redis:7-alpine
+    container_name: testpod-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - testpod_internal
+      - testpod_edge
+    security_opt:
+      - no-new-privileges:true
+
+  # Independent Email Sandbox: Mailpit (SMTP + Web UI for OTP / password reset flows)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: testpod-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    networks:
+      - testpod_edge
+    security_opt:
+      - no-new-privileges:true
+
+  # Independent Observability: Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: testpod-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - testpod_internal
+      - testpod_edge
+    security_opt:
+      - no-new-privileges:true
+
+  # Independent Observability: Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: testpod-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-TestPod@123}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/provisioning/dashboards/json:ro
+      - grafana_data:/var/lib/grafana
+    networks:
+      - testpod_internal
+      - testpod_edge
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  testpod_internal:
+    driver: bridge
+    internal: true
+  testpod_edge:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  api_uploads:
+  rabbitmq_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,113 @@
+asyncapi: 3.0.0
+info:
+  title: TestPod Durable Message Queue Spec
+  version: 1.1.0
+  description: |
+    PostgreSQL-backed durable message queue using `FOR UPDATE SKIP LOCKED`,
+    visibility timeout leases, automatic background reaper, priority ordering,
+    delayed delivery, deduplication keys, ACK/NACK retries, Dead-Letter Queue (DLQ),
+    and Server-Sent Events (SSE) live queue depth streaming.
+
+servers:
+  gateway:
+    host: localhost:8443
+    protocol: https
+    description: Nginx TLS 1.3 Gateway
+
+channels:
+  queuePublish:
+    address: /api/v1/queues/{name}/publish
+    messages:
+      PublishPayload:
+        contentType: application/json
+        payload:
+          type: object
+          required: [payload]
+          properties:
+            payload: { type: object }
+            headers: { type: object }
+            priority: { type: integer, minimum: 1, maximum: 10, default: 5 }
+            delay_secs: { type: integer, default: 0 }
+            dedup_key: { type: string }
+            correlation_id: { type: string }
+
+  queueConsume:
+    address: /api/v1/queues/{name}/consume
+    messages:
+      ConsumeResult:
+        contentType: application/json
+        payload:
+          type: object
+          properties:
+            queue: { type: string }
+            count: { type: integer }
+            messages:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [inflight] }
+                  attempts: { type: integer }
+                  receipt_handle: { type: string }
+                  visibility_expires_at: { type: string, format: date-time }
+
+  queueAck:
+    address: /api/v1/queues/{name}/messages/{id}/ack
+    messages:
+      AckRequest:
+        contentType: application/json
+        payload:
+          type: object
+          properties:
+            receipt_handle: { type: string }
+
+  queueNack:
+    address: /api/v1/queues/{name}/messages/{id}/nack
+    messages:
+      NackRequest:
+        contentType: application/json
+        payload:
+          type: object
+          properties:
+            receipt_handle: { type: string }
+            error: { type: string }
+            delay_secs: { type: integer, default: 0 }
+            force_dlq: { type: boolean, default: false }
+
+  queueStatsStream:
+    address: /api/v1/queues/{name}/stream
+    messages:
+      QueueStatsEvent:
+        contentType: text/event-stream
+        payload:
+          type: object
+          properties:
+            queue: { type: string }
+            ready: { type: integer }
+            inflight: { type: integer }
+            acked: { type: integer }
+            dead_letter: { type: integer }
+            timestamp: { type: string, format: date-time }
+
+operations:
+  publishMessage:
+    action: send
+    channel:
+      $ref: "#/channels/queuePublish"
+  consumeMessage:
+    action: receive
+    channel:
+      $ref: "#/channels/queueConsume"
+  ackMessage:
+    action: send
+    channel:
+      $ref: "#/channels/queueAck"
+  nackMessage:
+    action: send
+    channel:
+      $ref: "#/channels/queueNack"
+  watchQueueStats:
+    action: receive
+    channel:
+      $ref: "#/channels/queueStatsStream"

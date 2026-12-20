@@ -1,0 +1,126 @@
+# TestPod GraphQL Practice Operations
+# Endpoint: POST https://localhost:8443/graphql
+# Interactive IDE: https://localhost:8443/graphql
+
+query HealthCheck {
+  health {
+    status
+    postgres
+    namespace
+    timestamp
+  }
+}
+
+query WhoAmI {
+  me {
+    scheme
+    subject
+    username
+    role
+    scopes
+  }
+}
+
+query ListItems($limit: Int = 10, $status: String) {
+  items(limit: $limit, status: $status) {
+    id
+    title
+    category
+    status
+    priority
+    amount
+    etag
+    createdAt
+  }
+}
+
+mutation CreateItem($title: String!, $amount: Float!) {
+  createItem(
+    input: {
+      title: $title
+      category: "graphql"
+      status: "active"
+      priority: 2
+      amount: $amount
+      tags: ["qa", "graphql"]
+    }
+  ) {
+    id
+    title
+    etag
+  }
+}
+
+query ListQueues {
+  queues {
+    name
+    readyCount
+    inflightCount
+    ackedCount
+    dlqCount
+    maxRetries
+    visibilityTimeoutSecs
+  }
+}
+
+mutation CreateQueue($name: String!) {
+  createQueue(
+    input: {
+      name: $name
+      description: "Created via GraphQL"
+      maxRetries: 3
+      visibilityTimeoutSecs: 30
+      dlqEnabled: true
+    }
+  ) {
+    id
+    name
+    dlqEnabled
+  }
+}
+
+mutation PublishMessage($queueName: String!, $payloadJson: String!) {
+  publishMessage(
+    queueName: $queueName
+    payloadJson: $payloadJson
+    priority: 2
+    delaySecs: 0
+  ) {
+    id
+    status
+    priority
+    createdAt
+  }
+}
+
+mutation ConsumeMessage($queueName: String!) {
+  consumeMessage(queueName: $queueName) {
+    id
+    status
+    attempts
+    maxRetries
+    receiptHandle
+    payloadJson
+  }
+}
+
+mutation AckMessage($queueName: String!, $id: UUID!, $receiptHandle: String) {
+  ackMessage(queueName: $queueName, id: $id, receiptHandle: $receiptHandle) {
+    id
+    status
+  }
+}
+
+mutation NackMessage($queueName: String!, $id: UUID!, $forceDlq: Boolean = false) {
+  nackMessage(
+    queueName: $queueName
+    id: $id
+    error: "simulated_consumer_error"
+    forceDlq: $forceDlq
+  ) {
+    id
+    status
+    attempts
+    lastError
+  }
+}

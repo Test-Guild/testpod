@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package testpod.v1;
+
+// Reference gRPC contract for grpcurl, Postman gRPC, and k6 gRPC practice.
+// Mirrors TestPod's REST/GraphQL Item & Queue domains.
+service TestPodService {
+  rpc CheckHealth (HealthRequest) returns (HealthResponse);
+  rpc CreateItem (CreateItemRequest) returns (ItemResponse);
+  rpc GetItem (GetItemRequest) returns (ItemResponse);
+  rpc ListItems (ListItemsRequest) returns (ListItemsResponse);
+  rpc PublishMessage (PublishMessageRequest) returns (QueueMessageResponse);
+  rpc ConsumeMessages (ConsumeRequest) returns (stream QueueMessageResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+  string postgres = 2;
+  string version = 3;
+}
+
+message CreateItemRequest {
+  string namespace = 1;
+  string title = 2;
+  string category = 3;
+  int32 priority = 4;
+  double amount = 5;
+}
+
+message GetItemRequest {
+  string id = 1;
+}
+
+message ListItemsRequest {
+  string namespace = 1;
+  int32 page = 2;
+  int32 limit = 3;
+}
+
+message ItemResponse {
+  string id = 1;
+  string namespace = 2;
+  string title = 3;
+  string category = 4;
+  string status = 5;
+  int32 priority = 6;
+  double amount = 7;
+  string etag = 8;
+}
+
+message ListItemsResponse {
+  repeated ItemResponse items = 1;
+  int64 total = 2;
+}
+
+message PublishMessageRequest {
+  string namespace = 1;
+  string queue_name = 2;
+  string payload_json = 3;
+  int32 priority = 4;
+  int32 delay_secs = 5;
+  string dedup_key = 6;
+}
+
+message ConsumeRequest {
+  string namespace = 1;
+  string queue_name = 2;
+  int32 batch_size = 3;
+}
+
+message QueueMessageResponse {
+  string id = 1;
+  string status = 2;
+  string receipt_handle = 3;
+  string payload_json = 4;
+  int32 attempts = 5;
+}

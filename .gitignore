@@ -1,0 +1,22 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Generated TLS certificates & OpenSSL state
+certs/
+*.key
+*.pem
+*.crt
+*.csr
+*.srl
+
+# Build artifacts & dependencies
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Logs & OS junk
+*.log
+.DS_Store
